@@ -5,6 +5,9 @@ import {
 } from "./prompt-builder";
 import type { ImageBytes, ImageClient, Orientation } from "./image-client";
 import type { StylePresetId } from "./prompt-builder";
+import { logError, logInfo } from "@/lib/logger";
+
+type GenerationKind = "generate" | "tweak";
 
 /** Everything the orchestrator needs to know about the Generation it's running. */
 export interface GenerationJob {
@@ -99,11 +102,45 @@ async function persistSuccessfulVersion(
   await deps.markSucceeded(generationId);
 }
 
+function logStarted(
+  job: GenerationJob | TweakJob,
+  kind: GenerationKind,
+): void {
+  logInfo("picture.started", {
+    generationId: job.generationId,
+    kind,
+    referencePhotoCount: job.referencePhotoKeys.length,
+  });
+}
+
+function logSucceeded(
+  generationId: string,
+  kind: GenerationKind,
+  startedAt: number,
+  imageBytes: ImageBytes,
+): void {
+  logInfo("picture.succeeded", {
+    generationId,
+    kind,
+    durationMs: Date.now() - startedAt,
+    imageSizeBytes: imageBytes.byteLength,
+  });
+}
+
 async function failGeneration(
   deps: VersionPersistenceDeps,
   generationId: string,
+  kind: GenerationKind,
+  startedAt: number,
   error: unknown,
 ): Promise<void> {
+  // Before the refund, so a refund error cannot hide this one.
+  logError("picture.failed", {
+    generationId,
+    kind,
+    error,
+    durationMs: Date.now() - startedAt,
+  });
   const message = error instanceof Error ? error.message : "Unknown error";
   await deps.refundAllowance(generationId);
   await deps.markFailed(generationId, message);
@@ -120,6 +157,8 @@ export async function runFamilyPictureGeneration(
   deps: OrchestratorDeps,
   job: GenerationJob,
 ): Promise<void> {
+  const startedAt = Date.now();
+  logStarted(job, "generate");
   try {
     const referenceImages = await Promise.all(
       job.referencePhotoKeys.map((key) => deps.downloadReferenceImage(key)),
@@ -142,8 +181,9 @@ export async function runFamilyPictureGeneration(
       job.generationId,
       imageBytes,
     );
+    logSucceeded(job.generationId, "generate", startedAt, imageBytes);
   } catch (error) {
-    await failGeneration(deps, job.generationId, error);
+    await failGeneration(deps, job.generationId, "generate", startedAt, error);
   }
 }
 
@@ -158,6 +198,8 @@ export async function runFamilyPictureTweak(
   deps: TweakOrchestratorDeps,
   job: TweakJob,
 ): Promise<void> {
+  const startedAt = Date.now();
+  logStarted(job, "tweak");
   try {
     const baseImage = await deps.downloadBaseImage(job.baseImageKey);
     // Re-supply the members' face crops as extra likeness references. They're
@@ -187,7 +229,8 @@ export async function runFamilyPictureTweak(
       job.generationId,
       imageBytes,
     );
+    logSucceeded(job.generationId, "tweak", startedAt, imageBytes);
   } catch (error) {
-    await failGeneration(deps, job.generationId, error);
+    await failGeneration(deps, job.generationId, "tweak", startedAt, error);
   }
 }

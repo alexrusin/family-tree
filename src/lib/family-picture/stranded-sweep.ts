@@ -1,3 +1,5 @@
+import { logError, logWarn } from "@/lib/logger";
+
 /** Minutes a `pending` Generation may sit before it's considered stranded (e.g. by a container restart). */
 export const STRANDED_GENERATION_THRESHOLD_MINUTES = 15;
 
@@ -66,13 +68,16 @@ export async function sweepStrandedGenerations(
     if (count === 0) {
       continue;
     }
+    logWarn("picture.stranded", { generationId: id });
     // The Generation id is the allowance reservationId (routes create the row
     // with `id: reservationId`), so its still-open reservation refunds here.
     // Cleanup runs on a read path, so a refund hiccup must never 500 the read.
     try {
       await refundReservation(id);
-    } catch {
-      // Reservation already finalized by a racing path — the slot is settled.
+    } catch (error) {
+      // Harmless when a racing path already finalized the reservation. Any other
+      // cause means the User lost the slot, so the log must show it.
+      logError("picture.refund_failed", { generationId: id, error });
     }
     swept += 1;
   }

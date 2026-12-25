@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { auth } from "@/lib/auth";
+import { logInfo } from "@/lib/logger";
+import { withRequestLog } from "@/lib/request-log";
 import { acceptInvitation } from "@/lib/tree-domain/collaboration-service";
 import { hashInvitationToken } from "@/lib/tree-domain/invitation-token";
 
@@ -11,10 +13,11 @@ function getPrismaClient() {
   });
 }
 
-export async function POST(
+export const POST = withRequestLog(async (
   request: NextRequest,
+  scope,
   { params }: { params: Promise<{ token: string }> },
-) {
+) => {
   try {
     const session = await auth.api.getSession({
       headers: request.headers,
@@ -26,6 +29,8 @@ export async function POST(
         { status: 401 },
       );
     }
+
+    scope.userId = session.user.id;
 
     const { token } = await params;
     const tokenHash = hashInvitationToken(token);
@@ -104,6 +109,11 @@ export async function POST(
       actorEmail: session.user.email,
     });
 
+    logInfo("invitation.accepted", {
+      treeId: accepted.treeId,
+      role: accepted.role,
+    });
+
     return NextResponse.json(
       {
         success: true,
@@ -142,7 +152,7 @@ export async function POST(
       }
     }
 
-    console.error("Error accepting invitation:", error);
+    scope.logUnexpectedError(error);
     return NextResponse.json({ errorCode: "ERR_INTERNAL" }, { status: 500 });
   }
-}
+});

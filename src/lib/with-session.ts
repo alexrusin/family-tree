@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { DomainError } from "@/lib/domain-error";
+import { withRequestLog } from "@/lib/request-log";
 import { statusForCode } from "@/lib/error-status";
 import type { PrismaClient } from "@/generated/prisma/client";
 
@@ -14,7 +15,7 @@ export interface SessionContext {
 type SessionHandler = (ctx: SessionContext) => Promise<Response>;
 
 export function withSession(handler: SessionHandler) {
-  return async (request: NextRequest): Promise<Response> => {
+  return withRequestLog(async (request, scope) => {
     const session = await auth.api.getSession({ headers: request.headers });
 
     if (!session?.user) {
@@ -23,6 +24,8 @@ export function withSession(handler: SessionHandler) {
         { status: 401 },
       );
     }
+
+    scope.userId = session.user.id;
 
     try {
       return await handler({ prisma, user: session.user, request });
@@ -33,11 +36,11 @@ export function withSession(handler: SessionHandler) {
           { status: statusForCode(error.code) },
         );
       }
-      console.error("Unhandled error in route handler:", error);
+      scope.logUnexpectedError(error);
       return Response.json(
         { errorCode: "ERR_INTERNAL" },
         { status: 500 },
       );
     }
-  };
+  });
 }

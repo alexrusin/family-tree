@@ -133,6 +133,46 @@ describe("/api/trees/[treeId]/family-pictures", () => {
       expect(reservedBeforeTransaction).toBe(true);
     });
 
+    it("logs picture.crashed when the async job rejects, without changing the response", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      processFamilyPictureGenerationMock.mockRejectedValueOnce(
+        new Error("no API key"),
+      );
+      prismaMock.treeMember.findMany.mockResolvedValue([
+        {
+          id: "m1",
+          firstName: "Alex",
+          lastName: "Rusin",
+          isLiving: true,
+          birthYear: 1972,
+          photoKey: "trees/t1/members/m1.webp",
+          photoUrl: null,
+        },
+      ]);
+      prismaMock.familyPicture.create.mockResolvedValue({ id: "fp1" });
+      prismaMock.generation.create.mockResolvedValue({ id: "gen1" });
+
+      const response = await POST(
+        jsonRequest({
+          memberIds: ["m1"],
+          stylePreset: "bw",
+          settingPreset: "garden",
+        }),
+        { params: Promise.resolve({ treeId: "t1" }) },
+      );
+
+      expect(response.status).toBe(202);
+      await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(errorSpy.mock.calls[0][0])).toEqual({
+        level: "error",
+        event: "picture.crashed",
+        generationId: "gen1",
+        kind: "generate",
+        error: expect.objectContaining({ message: "no API key" }),
+      });
+      errorSpy.mockRestore();
+    });
+
     it("hard-blocks a user at their monthly cap with the reset time and creates nothing", async () => {
       reserveGenerationAllowanceMock.mockResolvedValue({
         ok: false,

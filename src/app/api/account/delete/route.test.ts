@@ -22,6 +22,8 @@ vi.mock("@/lib/auth", () => ({
 
 const { DELETE } = await import("./route");
 
+const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
 describe("DELETE /api/account/delete", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -128,6 +130,7 @@ describe("DELETE /api/account/delete", () => {
     await expect(response.json()).resolves.toEqual({
       errorCode: "ERR_INVALID_CURRENT_PASSWORD",
     });
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it("maps unknown deletion failures to account-delete error code", async () => {
@@ -156,6 +159,13 @@ describe("DELETE /api/account/delete", () => {
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       errorCode: "ERR_ACCOUNT_DELETE_FAILED",
+    });
+    expect(errorSpy.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+      level: "error",
+      event: "account.failed",
+      operation: "delete",
+      code: "UNKNOWN",
+      status: 500,
     });
   });
 

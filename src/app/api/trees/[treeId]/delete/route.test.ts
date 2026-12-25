@@ -34,6 +34,8 @@ vi.mock("@/lib/tree-domain/tree-access", () => ({
 
 const { DELETE } = await import("./route");
 
+const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
 describe("DELETE /api/trees/[treeId]/delete", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -60,6 +62,12 @@ describe("DELETE /api/trees/[treeId]/delete", () => {
     });
     expect(prismaMock.familyTree.delete).toHaveBeenCalledWith({
       where: { id: "t1" },
+    });
+    expect(logSpy.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+      level: "info",
+      event: "tree.deleted",
+      treeId: "t1",
+      userId: "u-owner",
     });
   });
 

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { withRequestLog } from "@/lib/request-log";
 import { getTreeRole } from "@/lib/tree-domain/tree-access";
 import { createS3Client, downloadPhotoByKey } from "@/lib/tree-domain/photo-upload";
 
@@ -13,15 +14,17 @@ function isPhotoNotFoundError(error: unknown): boolean {
   return maybeError.Code === "NoSuchKey" || maybeError.name === "NoSuchKey";
 }
 
-export async function GET(
+export const GET = withRequestLog(async (
   request: NextRequest,
+  scope,
   { params }: { params: Promise<{ treeId: string; memberId: string }> },
-) {
+) => {
   try {
     const { treeId, memberId } = await params;
     const session = await auth.api.getSession({ headers: request.headers });
 
     if (session?.user) {
+      scope.userId = session.user.id;
       const role = await getTreeRole(prisma, treeId, session.user.id);
       if (role === "none") {
         return Response.json({ errorCode: "ERR_FORBIDDEN" }, { status: 403 });
@@ -77,7 +80,7 @@ export async function GET(
       return Response.json({ errorCode: "ERR_MEMBER_PHOTO_NOT_FOUND" }, { status: 404 });
     }
 
-    console.error("Error reading member photo:", error);
+    scope.logUnexpectedError(error);
     return Response.json({ errorCode: "ERR_INTERNAL" }, { status: 500 });
   }
-}
+});

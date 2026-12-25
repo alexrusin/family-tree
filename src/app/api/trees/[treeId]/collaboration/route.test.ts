@@ -73,6 +73,8 @@ vi.mock("@/lib/invitation-email", () => ({
 
 const { GET, POST } = await import("./route");
 
+const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
 describe("/api/trees/[treeId]/collaboration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -306,6 +308,12 @@ describe("/api/trees/[treeId]/collaboration", () => {
 
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toEqual({ success: true });
+    expect(logSpy.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+      level: "info",
+      event: "invitation.sent",
+      treeId: "t1",
+      role: "editor",
+    });
     expect(sendInvitationEmailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         locale: "ru",
@@ -315,6 +323,23 @@ describe("/api/trees/[treeId]/collaboration", () => {
         message: "Please join us",
       }),
     );
+  });
+
+  it("does not log invitation.sent when the email fails", async () => {
+    sendInvitationEmailMock.mockRejectedValue(new Error("mail down"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await POST(
+      new NextRequest("http://localhost/api/trees/t1/collaboration", {
+        method: "POST",
+        body: JSON.stringify({ email: "invitee@example.com", role: "editor" }),
+      }),
+      { params: Promise.resolve({ treeId: "t1" }) },
+    );
+
+    expect(response.status).toBe(500);
+    expect(logSpy.mock.calls.join("\n")).not.toContain("invitation.sent");
+    errorSpy.mockRestore();
   });
 
   it("uses invitee spanish locale for invitation when invitee has es locale", async () => {

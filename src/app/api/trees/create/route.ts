@@ -1,3 +1,4 @@
+import { logInfo } from "@/lib/logger";
 import { withSession } from "@/lib/with-session";
 import { generateShareToken } from "@/lib/tree-utils";
 
@@ -23,6 +24,8 @@ export const POST = withSession(async ({ prisma, user, request }) => {
       memberCount: 0,
     },
   });
+
+  logInfo("tree.created", { treeId: tree.id, userId: user.id });
 
   return Response.json({ success: true, tree }, { status: 201 });
 });

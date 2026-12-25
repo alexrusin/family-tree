@@ -24,6 +24,7 @@ describe("withSession", () => {
 
   it("returns 401 with errorCode when there is no session", async () => {
     getSessionMock.mockResolvedValue(null);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const handler = vi.fn();
     const wrapped = withSession(handler);
@@ -32,6 +33,18 @@ describe("withSession", () => {
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ errorCode: "ERR_UNAUTHORIZED" });
     expect(handler).not.toHaveBeenCalled();
+    expect(warnSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        level: "warn",
+        event: "api.request",
+        method: "POST",
+        route: "/api/test",
+        status: 401,
+        durationMs: expect.any(Number),
+        errorCode: "ERR_UNAUTHORIZED",
+      },
+    ]);
+    warnSpy.mockRestore();
   });
 
   it("maps a thrown DomainError to the correct status and errorCode", async () => {
@@ -55,10 +68,20 @@ describe("withSession", () => {
 
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ errorCode: "ERR_INTERNAL" });
-    expect(consoleSpy).toHaveBeenCalledWith(
-      "Unhandled error in route handler:",
-      expect.any(Error),
-    );
+    expect(consoleSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      expect.objectContaining({
+        event: "request.error",
+        method: "POST",
+        route: "/api/test",
+        error: expect.objectContaining({ message: "kaboom" }),
+      }),
+      expect.objectContaining({
+        event: "api.request",
+        status: 500,
+        userId: "u1",
+        errorCode: "ERR_INTERNAL",
+      }),
+    ]);
 
     consoleSpy.mockRestore();
   });

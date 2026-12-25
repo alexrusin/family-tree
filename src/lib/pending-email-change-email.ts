@@ -50,5 +50,5 @@ export async function sendPendingEmailChangeEmail(
   input: PendingEmailChangeEmailInput,
 ): Promise<void> {
   const rendered = buildPendingEmailChangeEmail(input);
-  await sendEmail(input.to, rendered.subject, rendered.html);
+  await sendEmail(input.to, rendered.subject, rendered.html, "email_change");
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isStrandedGeneration,
   sweepStrandedGenerations,
@@ -26,6 +26,18 @@ describe("isStrandedGeneration", () => {
 
 describe("sweepStrandedGenerations", () => {
   const now = new Date("2026-07-04T12:00:00Z");
+  const warnSpy = vi.spyOn(console, "warn");
+  const errorSpy = vi.spyOn(console, "error");
+
+  beforeEach(() => {
+    warnSpy.mockImplementation(() => {});
+    errorSpy.mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warnSpy.mockReset();
+    errorSpy.mockReset();
+  });
 
   it("finds stranded pending Generations older than the cutoff", async () => {
     const findMany = vi.fn().mockResolvedValue([]);
@@ -57,6 +69,11 @@ describe("sweepStrandedGenerations", () => {
     });
     expect(refund).toHaveBeenCalledWith("gen-1");
     expect(refund).toHaveBeenCalledWith("gen-2");
+    expect(warnSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      { level: "warn", event: "picture.stranded", generationId: "gen-1" },
+      { level: "warn", event: "picture.stranded", generationId: "gen-2" },
+    ]);
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it("does not refund a Generation another path already transitioned out of pending", async () => {
@@ -70,6 +87,7 @@ describe("sweepStrandedGenerations", () => {
 
     expect(count).toBe(0);
     expect(refund).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 
   it("keeps sweeping when a refund throws (already-finalized race)", async () => {
@@ -84,5 +102,15 @@ describe("sweepStrandedGenerations", () => {
 
     expect(count).toBe(2);
     expect(refund).toHaveBeenCalledTimes(2);
+    expect(errorSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        level: "error",
+        event: "picture.refund_failed",
+        generationId: "gen-1",
+        error: expect.objectContaining({
+          message: "ERR_RESERVATION_ALREADY_FINALIZED",
+        }),
+      },
+    ]);
   });
 });

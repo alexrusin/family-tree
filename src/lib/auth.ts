@@ -4,6 +4,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
 import { sendEmail } from "@/lib/email";
+import { logError, logInfo } from "@/lib/logger";
 import { buildPostVerificationRedirect } from "@/lib/auth-callback";
 import { buildResetPasswordEmail } from "@/lib/reset-password-email";
 import { deleteFamilyPictureImagesForUser } from "@/lib/family-picture/user-deletion";
@@ -94,6 +95,40 @@ function buildFrontendResetLink(
   return resetLink.toString();
 }
 
+// Better Auth puts request URLs in some messages ("Invalid callbackURL: ...").
+// Their paths can hold invitation and reset tokens, so keep only the origin.
+// A rejected URL can also be relative or percent-encoded; then it has no origin.
+function removeUrlPaths(message: string): string {
+  return message
+    .replace(/^(Invalid \w*URL: )(?![a-z][a-z0-9+.-]*:\/\/)[\s\S]*$/i, "$1<path>")
+    .replace(
+      /(^|\s)([a-z][a-z0-9+.-]*:\/\/[^\s/?#]*)?[/?#]\S*/gi,
+      "$1$2<path>",
+    );
+}
+
+// Better Auth types `message` as a string, but some of its calls pass the Error
+// there. The other arguments can be context objects with email addresses and
+// full request URLs, so only an Error is logged from them. The captcha plugin
+// puts its Error one level down, in such an object.
+function logAuthError(level: string, message: unknown, ...args: unknown[]) {
+  if (level !== "error") {
+    return;
+  }
+  const error = [message, ...args]
+    .flatMap((value) =>
+      value && typeof value === "object" && !(value instanceof Error)
+        ? Object.values(value)
+        : [value],
+    )
+    .find((value) => value instanceof Error);
+  const text = message instanceof Error ? message.message : message;
+  logError("auth.error", {
+    message: typeof text === "string" ? removeUrlPaths(text) : undefined,
+    error,
+  });
+}
+
 // ============================================================================
 // Database Setup
 // ============================================================================
@@ -144,7 +179,7 @@ export const auth = betterAuth({
         const resetLink = buildFrontendResetLink(url, locale);
         const { subject, html } = buildResetPasswordEmail({ locale, resetLink });
 
-        await sendEmail(user.email, subject, html);
+        await sendEmail(user.email, subject, html, "reset");
       } catch (error) {
         console.error("Failed to send password reset email:", error);
         throw new Error("Failed to send password reset email");
@@ -172,11 +207,26 @@ export const auth = betterAuth({
           user.email,
           EMAIL_SUBJECTS[locale].verify,
           `<p>${content.intro}</p><p><a href="${verificationUrl.toString()}">${content.cta}</a></p>`,
+          "verify",
         );
       } catch (error) {
         console.error("Failed to send verification email:", error);
         throw new Error("Failed to send verification email");
       }
+    },
+    afterEmailVerification: async (user) => {
+      logInfo("account.email_verified", { userId: user.id });
+    },
+  },
+
+  // ========== Account Events ==========
+  databaseHooks: {
+    user: {
+      create: {
+        after: async (user) => {
+          logInfo("account.created", { userId: user.id });
+        },
+      },
     },
   },
 
@@ -218,16 +268,11 @@ export const auth = betterAuth({
   },
 
   // ========== Advanced Options ==========
-  // Logs are off in production by default, but can be temporarily enabled by
-  // setting AUTH_DEBUG_LOGS=1 in the runtime env (restart the container after).
-  // Useful for surfacing the real cause behind the captcha plugin's opaque
-  // UNKNOWN_ERROR (e.g. missing secret key vs. Cloudflare verify failure).
-  logger: {
-    disabled:
-      process.env.NODE_ENV === "production" &&
-      process.env.AUTH_DEBUG_LOGS !== "1",
-    level: "error",
-  },
+  // Errors are the only sign of the real cause behind the captcha plugin's
+  // opaque UNKNOWN_ERROR (e.g. missing secret key vs. Cloudflare verify failure).
+  // Do not set `level`: with an explicit level, Better Auth also prints each API
+  // error as plain text through its default logger, past `logAuthError`.
+  logger: { log: logAuthError },
   appName: "Family Tree",
   trustedOrigins: (process.env.TRUSTED_ORIGINS || "")
     .split(",")

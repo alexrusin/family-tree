@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sendInvitationEmail } from "@/lib/invitation-email";
+import { logInfo } from "@/lib/logger";
 import {
   generateInvitationToken,
   hashInvitationToken,
@@ -78,6 +79,8 @@ export const PATCH = withTreeRole<{ treeId: string; invitationId: string }>(
       message: invitation.message,
       to: invitation.invitedEmail,
     });
+
+    logInfo("invitation.sent", { treeId, role: invitation.role });
 
     return NextResponse.json({ success: true }, { status: 200 });
   },
