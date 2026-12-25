@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { withRequestLog } from "@/lib/request-log";
 import { resolvePublicShareToken } from "@/lib/tree-domain/public-share-service";
 import { resolveTreeMemberPhotoUrl } from "@/lib/tree-domain/member-photo";
 import { isLocale, DEFAULT_LOCALE } from "@/lib/locale";
@@ -21,10 +22,11 @@ function withPublicHeaders(response: NextResponse): NextResponse {
   return response;
 }
 
-export async function GET(
+export const GET = withRequestLog(async (
   _request: NextRequest,
+  scope,
   { params }: { params: Promise<{ shareToken: string }> },
-) {
+) => {
   try {
     const { shareToken } = await params;
     const prisma = getPrismaClient();
@@ -143,9 +145,9 @@ export async function GET(
       );
     }
 
-    console.error("Error loading public tree:", error);
+    scope.logUnexpectedError(error);
     return withPublicHeaders(
       NextResponse.json({ errorCode: "ERR_INTERNAL" }, { status: 500 }),
     );
   }
-}
+});

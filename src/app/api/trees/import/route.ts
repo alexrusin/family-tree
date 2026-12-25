@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { auth } from "@/lib/auth";
+import { withRequestLog } from "@/lib/request-log";
 import { generateShareToken } from "@/lib/tree-utils";
 import {
   GedcomImportError,
@@ -14,7 +15,7 @@ function getPrismaClient() {
   });
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withRequestLog(async (request, scope) => {
   try {
     const session = await auth.api.getSession({
       headers: request.headers,
@@ -26,6 +27,8 @@ export async function POST(request: NextRequest) {
         { status: 401 },
       );
     }
+
+    scope.userId = session.user.id;
 
     const formData = await request.formData();
     const file = formData.get("file");
@@ -102,7 +105,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("Error importing GEDCOM file:", error);
+    scope.logUnexpectedError(error);
     return NextResponse.json({ errorCode: "ERR_INTERNAL" }, { status: 500 });
   }
-}
+});

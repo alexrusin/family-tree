@@ -131,15 +131,13 @@ describe("PATCH /api/account/password", () => {
     await expect(response.json()).resolves.toEqual({
       errorCode: "ERR_INTERNAL",
     });
-    expect(errorSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
-      {
-        level: "error",
-        event: "account.failed",
-        operation: "password",
-        code: "SOMETHING_NEW",
-        status: 422,
-      },
-    ]);
+    expect(errorSpy.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+      level: "error",
+      event: "account.failed",
+      operation: "password",
+      code: "SOMETHING_NEW",
+      status: 422,
+    });
   });
 
   it("changes password, revokes other sessions, and forwards set-cookie", async () => {

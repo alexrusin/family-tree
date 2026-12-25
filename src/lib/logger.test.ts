@@ -72,6 +72,24 @@ describe("logger", () => {
     });
   });
 
+  it.each(["Jane Smith", '{"name":"Jane Smith",\n"bio": Jane}'])(
+    "does not repeat the body that a JSON parse error quotes: %s",
+    async (body) => {
+      const error = await new Response(body).json().catch((e: unknown) => e);
+      expect((error as Error).message).toContain("Jane");
+
+      logError("request.error", { error });
+
+      const line = lastLine(errorSpy);
+      expect(line).not.toContain("Jane");
+      expect(JSON.parse(line).error).toMatchObject({
+        name: "SyntaxError",
+        message: "Invalid JSON",
+        stack: expect.stringContaining("SyntaxError: Invalid JSON"),
+      });
+    },
+  );
+
   it("masks email addresses in strings, nested values and Errors", () => {
     logError("email.failed", {
       note: "to alex.smith+tag@example.co.uk now",

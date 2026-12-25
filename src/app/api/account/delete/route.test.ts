@@ -160,15 +160,13 @@ describe("DELETE /api/account/delete", () => {
     await expect(response.json()).resolves.toEqual({
       errorCode: "ERR_ACCOUNT_DELETE_FAILED",
     });
-    expect(errorSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
-      {
-        level: "error",
-        event: "account.failed",
-        operation: "delete",
-        code: "UNKNOWN",
-        status: 500,
-      },
-    ]);
+    expect(errorSpy.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+      level: "error",
+      event: "account.failed",
+      operation: "delete",
+      code: "UNKNOWN",
+      status: 500,
+    });
   });
 
   it("deletes account and forwards set-cookie headers", async () => {

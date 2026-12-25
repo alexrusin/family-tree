@@ -1,12 +1,13 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import {
   hashPendingEmailChangeToken,
   isPendingEmailChangeExpired,
 } from "@/lib/pending-email-change-token";
 import { prisma } from "@/lib/prisma";
+import { withRequestLog } from "@/lib/request-log";
 
-export async function POST(request: NextRequest) {
+export const POST = withRequestLog(async (request, scope) => {
   try {
     const body = (await request.json().catch(() => null)) as {
       token?: unknown;
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {
-    console.error("Error verifying account email change:", error);
+    scope.logUnexpectedError(error);
     return NextResponse.json({ errorCode: "ERR_INTERNAL" }, { status: 500 });
   }
-}
+});

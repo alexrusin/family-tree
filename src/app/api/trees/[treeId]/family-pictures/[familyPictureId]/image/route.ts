@@ -74,8 +74,7 @@ export const GET = withTreeRole<{ treeId: string; familyPictureId: string }>(
       if (isPhotoNotFoundError(error)) {
         return Response.json({ errorCode: "ERR_NOT_FOUND" }, { status: 404 });
       }
-      console.error("Error reading family picture image:", error);
-      return Response.json({ errorCode: "ERR_INTERNAL" }, { status: 500 });
+      throw error;
     }
   },
 );

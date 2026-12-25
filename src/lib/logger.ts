@@ -17,11 +17,17 @@ export function maskEmails(text: string): string {
 
 function serializeError(error: Error): LogFields {
   const { code } = error as { code?: unknown };
+  let { message, stack } = error;
+  // The runtime quotes the invalid text here, which can be a request body.
+  if (error.name === "SyntaxError" && message.endsWith("is not valid JSON")) {
+    stack = stack?.replace(message, "Invalid JSON");
+    message = "Invalid JSON";
+  }
   return {
     name: error.name,
-    message: error.message,
+    message,
     code: typeof code === "string" || typeof code === "number" ? code : undefined,
-    stack: error.stack,
+    stack,
   };
 }
 
