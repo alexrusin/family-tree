@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { auth } from "@/lib/auth";
+import { logInfo } from "@/lib/logger";
 import { withRequestLog } from "@/lib/request-log";
 import { acceptInvitation } from "@/lib/tree-domain/collaboration-service";
 import { hashInvitationToken } from "@/lib/tree-domain/invitation-token";
@@ -106,6 +107,11 @@ export const POST = withRequestLog(async (
       tokenHash,
       actorUserId: session.user.id,
       actorEmail: session.user.email,
+    });
+
+    logInfo("invitation.accepted", {
+      treeId: accepted.treeId,
+      role: accepted.role,
     });
 
     return NextResponse.json(

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { CollaboratorRole, Locale } from "@/generated/prisma/enums";
 import { sendInvitationEmail } from "@/lib/invitation-email";
+import { logInfo } from "@/lib/logger";
 import { createOrRefreshInvitation } from "@/lib/tree-domain/collaboration-service";
 import {
   generateInvitationToken,
@@ -330,6 +331,8 @@ export const POST = withTreeRole<{ treeId: string }>(
       message: payload.message,
       to: payload.email,
     });
+
+    logInfo("invitation.sent", { treeId, role: payload.role });
 
     return NextResponse.json({ success: true }, { status: 201 });
   },

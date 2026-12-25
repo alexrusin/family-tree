@@ -337,3 +337,45 @@ describe("picture.failed", () => {
     ]);
   });
 });
+
+describe("picture.started and picture.succeeded", () => {
+  it.each([
+    ["generate", "gen1", () => runFamilyPictureGeneration(makeDeps(), job)],
+    ["tweak", "gen2", () => runFamilyPictureTweak(makeTweakDeps(), tweakJob)],
+  ])("logs both for a successful %s", async (kind, generationId, run) => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await run();
+
+    expect(logSpy.mock.calls.map(([line]) => JSON.parse(line as string))).toEqual([
+      {
+        level: "info",
+        event: "picture.started",
+        generationId,
+        kind,
+        referencePhotoCount: 2,
+      },
+      {
+        level: "info",
+        event: "picture.succeeded",
+        generationId,
+        kind,
+        durationMs: expect.any(Number),
+        imageSizeBytes: 3,
+      },
+    ]);
+    logSpy.mockRestore();
+  });
+
+  it("does not log picture.succeeded when the Generation cannot be saved", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await runFamilyPictureGeneration(
+      makeDeps({ markSucceeded: vi.fn().mockRejectedValue(new Error("db down")) }),
+      job,
+    );
+
+    expect(logSpy.mock.calls.join("\n")).not.toContain("picture.succeeded");
+    logSpy.mockRestore();
+  });
+});

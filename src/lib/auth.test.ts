@@ -1,6 +1,18 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
 
+type AuthUser = { id: string; email: string; name: string };
+
 type AuthOptions = {
+  databaseHooks?: {
+    user?: { create?: { after?: (user: AuthUser) => Promise<void> } };
+  };
+  emailAndPassword?: {
+    sendResetPassword?: (data: { user: AuthUser; url: string }) => Promise<void>;
+  };
+  emailVerification?: {
+    sendVerificationEmail?: (data: { user: AuthUser; url: string }) => Promise<void>;
+    afterEmailVerification?: (user: AuthUser) => Promise<void>;
+  };
   logger?: {
     disabled?: boolean;
     log?: (level: string, message: unknown, ...args: unknown[]) => void;
@@ -21,6 +33,10 @@ type AuthOptions = {
 let options: AuthOptions;
 
 const deleteFamilyPictureImagesForUserMock = vi.fn().mockResolvedValue(undefined);
+
+const sendEmailMock = vi.fn().mockResolvedValue(undefined);
+
+vi.mock("@/lib/email", () => ({ sendEmail: sendEmailMock }));
 
 vi.mock("@/lib/family-picture/user-deletion", () => ({
   deleteFamilyPictureImagesForUser: deleteFamilyPictureImagesForUserMock,
@@ -162,5 +178,39 @@ describe("auth error logging", () => {
 
   it("ignores levels below error", () => {
     expect(logLines("warn", "low-entropy secret")).toEqual([]);
+  });
+});
+
+describe("auth business events", () => {
+  const user = { id: "u1", email: "user@example.com", name: "Jane Smith" };
+
+  it.each([
+    ["account.created", () => options.databaseHooks!.user!.create!.after!(user)],
+    [
+      "account.email_verified",
+      () => options.emailVerification!.afterEmailVerification!(user),
+    ],
+  ])("logs %s with the user ID only", async (event, run) => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await run();
+
+    expect(spy.mock.calls.map(([line]) => JSON.parse(line as string))).toEqual([
+      { level: "info", event, userId: "u1" },
+    ]);
+    spy.mockRestore();
+  });
+
+  it("gives each auth email its type", async () => {
+    const url = "http://localhost:3000/api/auth/x/token?callbackURL=/en";
+
+    sendEmailMock.mockClear();
+    await options.emailVerification!.sendVerificationEmail!({ user, url });
+    await options.emailAndPassword!.sendResetPassword!({ user, url });
+
+    expect(sendEmailMock.mock.calls.map((args) => args[3])).toEqual([
+      "verify",
+      "reset",
+    ]);
   });
 });

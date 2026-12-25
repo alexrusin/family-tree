@@ -48,6 +48,8 @@ vi.mock("@prisma/adapter-pg", () => ({
 
 const { POST } = await import("./route");
 
+const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
 describe("/api/invitations/[token]/accept", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -242,6 +244,12 @@ describe("/api/invitations/[token]/accept", () => {
     await expect(response.json()).resolves.toEqual({
       success: true,
       treeId: "t1",
+    });
+    expect(logSpy.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+      level: "info",
+      event: "invitation.accepted",
+      treeId: "t1",
+      role: "editor",
     });
 
     expect(prismaClientMock.invitation.findUnique).toHaveBeenCalledWith({

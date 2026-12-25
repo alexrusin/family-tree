@@ -61,5 +61,5 @@ ${messageBlock}
 
 export async function sendInvitationEmail(input: InvitationEmailInput) {
   const rendered = buildInvitationEmail(input);
-  await sendEmail(input.to, rendered.subject, rendered.html);
+  await sendEmail(input.to, rendered.subject, rendered.html, "invitation");
 }

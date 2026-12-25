@@ -48,5 +48,5 @@ export async function sendIssueReportNotification(
   const to = resolveRecipient();
   if (!to) return;
   const { subject, html } = buildIssueReportEmail(input);
-  await sendEmail(to, subject, html);
+  await sendEmail(to, subject, html, "issue_report");
 }

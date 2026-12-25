@@ -64,6 +64,8 @@ vi.mock("@/lib/invitation-email", () => ({
 
 const { PATCH, DELETE } = await import("./route");
 
+const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
 describe("/api/trees/[treeId]/collaboration/invitations/[invitationId]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -141,6 +143,12 @@ describe("/api/trees/[treeId]/collaboration/invitations/[invitationId]", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ success: true });
+    expect(logSpy.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+      level: "info",
+      event: "invitation.sent",
+      treeId: "t1",
+      role: "editor",
+    });
     expect(prismaMock.invitation.update).toHaveBeenCalledWith({
       where: { id: "i1" },
       data: {

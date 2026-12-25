@@ -40,7 +40,15 @@ function createMailClient(): MailtrapClient {
 // Email Sending
 // ============================================================================
 
+export type EmailType =
+  | "verify"
+  | "reset"
+  | "invitation"
+  | "email_change"
+  | "issue_report";
+
 interface EmailOptions {
+  type: EmailType;
   to: string;
   subject: string;
   html: string;
@@ -50,10 +58,17 @@ interface EmailOptions {
 export async function sendEmail(
   to: string,
   subject: string,
-  html: string
+  html: string,
+  type: EmailType
 ): Promise<void> {
-  const mailClient = createMailClient();
-  return sendEmailWithRetry({ to, subject, html }, mailClient);
+  let mailClient: MailtrapClient;
+  try {
+    mailClient = createMailClient();
+  } catch (error) {
+    logError("email.failed", { type, attempts: 0, error });
+    throw error;
+  }
+  return sendEmailWithRetry({ type, to, subject, html }, mailClient);
 }
 
 async function sendEmailWithRetry(
@@ -62,6 +77,7 @@ async function sendEmailWithRetry(
   attempt = 1
 ): Promise<void> {
   const maxRetries = options.retries ?? 3;
+  const { type } = options;
 
   try {
     const result = await mailClient.send({
@@ -71,10 +87,14 @@ async function sendEmailWithRetry(
       html: options.html,
     });
 
-    logInfo("email.sent", { attempt, messageIds: result?.message_ids });
+    logInfo("email.sent", {
+      type,
+      attempt,
+      messageIds: result?.message_ids,
+    });
   } catch (error) {
     if (attempt < maxRetries) {
-      logWarn("email.retry", { attempt, maxAttempts: maxRetries, error });
+      logWarn("email.retry", { type, attempt, maxAttempts: maxRetries, error });
       // Exponential backoff: 1s, 2s, 4s...
       const delayMs = process.env.NODE_ENV === "test"
         ? 0
@@ -83,7 +103,7 @@ async function sendEmailWithRetry(
       return sendEmailWithRetry(options, mailClient, attempt + 1);
     }
 
-    logError("email.failed", { attempts: attempt, error });
+    logError("email.failed", { type, attempts: attempt, error });
     throw new Error(
       // Callers log this error, and Mailtrap can repeat the address in its message.
       `Failed to send email: ${error instanceof Error ? maskEmails(error.message) : "Unknown error"}`

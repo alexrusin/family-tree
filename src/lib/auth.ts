@@ -4,7 +4,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
 import { sendEmail } from "@/lib/email";
-import { logError } from "@/lib/logger";
+import { logError, logInfo } from "@/lib/logger";
 import { buildPostVerificationRedirect } from "@/lib/auth-callback";
 import { buildResetPasswordEmail } from "@/lib/reset-password-email";
 import { deleteFamilyPictureImagesForUser } from "@/lib/family-picture/user-deletion";
@@ -179,7 +179,7 @@ export const auth = betterAuth({
         const resetLink = buildFrontendResetLink(url, locale);
         const { subject, html } = buildResetPasswordEmail({ locale, resetLink });
 
-        await sendEmail(user.email, subject, html);
+        await sendEmail(user.email, subject, html, "reset");
       } catch (error) {
         console.error("Failed to send password reset email:", error);
         throw new Error("Failed to send password reset email");
@@ -207,11 +207,26 @@ export const auth = betterAuth({
           user.email,
           EMAIL_SUBJECTS[locale].verify,
           `<p>${content.intro}</p><p><a href="${verificationUrl.toString()}">${content.cta}</a></p>`,
+          "verify",
         );
       } catch (error) {
         console.error("Failed to send verification email:", error);
         throw new Error("Failed to send verification email");
       }
+    },
+    afterEmailVerification: async (user) => {
+      logInfo("account.email_verified", { userId: user.id });
+    },
+  },
+
+  // ========== Account Events ==========
+  databaseHooks: {
+    user: {
+      create: {
+        after: async (user) => {
+          logInfo("account.created", { userId: user.id });
+        },
+      },
     },
   },
 
