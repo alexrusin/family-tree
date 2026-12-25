@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
 
 type AuthOptions = {
+  logger?: {
+    disabled?: boolean;
+    log?: (level: string, message: unknown, ...args: unknown[]) => void;
+  };
   plugins?: Array<{ id?: string }>;
   rateLimit?: {
     enabled?: boolean;
@@ -72,5 +76,91 @@ describe("auth account-deletion lifecycle", () => {
       expect.objectContaining({ deletePhoto: expect.any(Function) }),
       "user-1",
     );
+  });
+});
+
+describe("auth error logging", () => {
+  function logLines(level: string, message: unknown, ...args: unknown[]) {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    options.logger!.log!(level, message, ...args);
+    const lines = spy.mock.calls.map(([line]) => JSON.parse(line as string));
+    spy.mockRestore();
+    return lines;
+  }
+
+  it("is never disabled, so production errors reach the logs", () => {
+    expect(options.logger?.disabled).toBeFalsy();
+  });
+
+  it("logs an error as auth.error with the Error that came with it", () => {
+    expect(
+      logLines("error", "Failed to create user", new Error("db down")),
+    ).toEqual([
+      {
+        level: "error",
+        event: "auth.error",
+        message: "Failed to create user",
+        error: expect.objectContaining({ name: "Error", message: "db down" }),
+      },
+    ]);
+  });
+
+  it("accepts an Error in place of the message", () => {
+    expect(logLines("error", new Error("db down"))).toEqual([
+      expect.objectContaining({
+        event: "auth.error",
+        message: "db down",
+        error: expect.objectContaining({ message: "db down" }),
+      }),
+    ]);
+  });
+
+  it("drops context objects, which hold addresses and request URLs", () => {
+    expect(
+      logLines("error", "User not found", { email: "user@example.com" }),
+    ).toEqual([
+      { level: "error", event: "auth.error", message: "User not found" },
+    ]);
+  });
+
+  it("logs an Error nested in a context object, as the captcha plugin sends it", () => {
+    const [line] = logLines("error", "fetch failed", {
+      endpoint: "https://app.test/api/auth/sign-up/email?token=tok3n",
+      message: new TypeError("fetch failed"),
+    });
+
+    expect(line).toEqual({
+      level: "error",
+      event: "auth.error",
+      message: "fetch failed",
+      error: expect.objectContaining({
+        name: "TypeError",
+        stack: expect.any(String),
+      }),
+    });
+  });
+
+  it("does not throw on a message that has no string form", () => {
+    expect(() => logLines("error", Object.create(null))).not.toThrow();
+  });
+
+  it.each([
+    [
+      "Invalid callbackURL: https://evil.test/en/invitations/accept/tok3n?x=1",
+      "Invalid callbackURL: https://evil.test<path>",
+    ],
+    ["Invalid redirectTo: /en/invitations/tok3n", "Invalid redirectTo: <path>"],
+    ["Invalid callbackURL: en/invitations/tok3n", "Invalid callbackURL: <path>"],
+    [
+      "Invalid callbackURL: https%3A%2F%2Fapp.test%2Ftok3n",
+      "Invalid callbackURL: <path>",
+    ],
+    ["Invalid origin: https://evil.test", "Invalid origin: https://evil.test"],
+  ])("removes the path from a URL in the message: %s", (message, expected) => {
+    expect(logLines("error", message)[0].message).toBe(expected);
+  });
+
+  it("ignores levels below error", () => {
+    expect(logLines("warn", "low-entropy secret")).toEqual([]);
   });
 });

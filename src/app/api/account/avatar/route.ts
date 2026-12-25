@@ -1,3 +1,4 @@
+import { logWarn } from "@/lib/logger";
 import { withSession } from "@/lib/with-session";
 import {
   createS3Client,
@@ -11,6 +12,11 @@ import {
   avatarKeyForUser,
   resolveAvatarUrlForUser,
 } from "@/lib/avatar-storage";
+
+function isMissingObjectError(error: unknown): boolean {
+  const maybeError = error as { Code?: string; name?: string } | null;
+  return maybeError?.Code === "NoSuchKey" || maybeError?.name === "NoSuchKey";
+}
 
 function toProfile(user: {
   id: string;
@@ -112,8 +118,11 @@ export const DELETE = withSession(async ({ prisma, user }) => {
       bucket,
       key,
     });
-  } catch {
+  } catch (error) {
     // Best-effort: tolerate NoSuchKey or transient S3 errors
+    if (!isMissingObjectError(error)) {
+      logWarn("avatar.delete_failed", { userId: user.id, error });
+    }
   }
 
   const updatedUser = await prisma.user.update({

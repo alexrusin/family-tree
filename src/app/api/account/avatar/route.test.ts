@@ -236,12 +236,36 @@ describe("DELETE /api/account/avatar", () => {
     });
   });
 
+  it("logs a warning and still returns 200 when S3 deletion fails for another reason", async () => {
+    const accessDenied = new Error("Access Denied");
+    accessDenied.name = "AccessDenied";
+    deletePhotoByKeyMock.mockRejectedValueOnce(accessDenied);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const response = await DELETE(makeDeleteRequest());
+
+    expect(response.status).toBe(200);
+    expect(warnSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        level: "warn",
+        event: "avatar.delete_failed",
+        userId: "u1",
+        error: expect.objectContaining({ name: "AccessDenied" }),
+      },
+    ]);
+    warnSpy.mockRestore();
+  });
+
   it("tolerates NoSuchKey from S3 and still returns 200", async () => {
     const noSuchKeyError = new Error("NoSuchKey");
     noSuchKeyError.name = "NoSuchKey";
     deletePhotoByKeyMock.mockRejectedValueOnce(noSuchKeyError);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const response = await DELETE(makeDeleteRequest());
+
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({

@@ -5,6 +5,7 @@ import {
 } from "./prompt-builder";
 import type { ImageBytes, ImageClient, Orientation } from "./image-client";
 import type { StylePresetId } from "./prompt-builder";
+import { logError } from "@/lib/logger";
 
 /** Everything the orchestrator needs to know about the Generation it's running. */
 export interface GenerationJob {
@@ -102,8 +103,17 @@ async function persistSuccessfulVersion(
 async function failGeneration(
   deps: VersionPersistenceDeps,
   generationId: string,
+  kind: "generate" | "tweak",
+  startedAt: number,
   error: unknown,
 ): Promise<void> {
+  // Before the refund, so a refund error cannot hide this one.
+  logError("picture.failed", {
+    generationId,
+    kind,
+    error,
+    durationMs: Date.now() - startedAt,
+  });
   const message = error instanceof Error ? error.message : "Unknown error";
   await deps.refundAllowance(generationId);
   await deps.markFailed(generationId, message);
@@ -120,6 +130,7 @@ export async function runFamilyPictureGeneration(
   deps: OrchestratorDeps,
   job: GenerationJob,
 ): Promise<void> {
+  const startedAt = Date.now();
   try {
     const referenceImages = await Promise.all(
       job.referencePhotoKeys.map((key) => deps.downloadReferenceImage(key)),
@@ -143,7 +154,7 @@ export async function runFamilyPictureGeneration(
       imageBytes,
     );
   } catch (error) {
-    await failGeneration(deps, job.generationId, error);
+    await failGeneration(deps, job.generationId, "generate", startedAt, error);
   }
 }
 
@@ -158,6 +169,7 @@ export async function runFamilyPictureTweak(
   deps: TweakOrchestratorDeps,
   job: TweakJob,
 ): Promise<void> {
+  const startedAt = Date.now();
   try {
     const baseImage = await deps.downloadBaseImage(job.baseImageKey);
     // Re-supply the members' face crops as extra likeness references. They're
@@ -188,6 +200,6 @@ export async function runFamilyPictureTweak(
       imageBytes,
     );
   } catch (error) {
-    await failGeneration(deps, job.generationId, error);
+    await failGeneration(deps, job.generationId, "tweak", startedAt, error);
   }
 }

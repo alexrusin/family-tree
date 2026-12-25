@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { logError } from "@/lib/logger";
 import { withSession } from "@/lib/with-session";
 import { meetsPasswordPolicy } from "@/lib/password-policy";
 import { appendSetCookieHeaders } from "@/lib/set-cookie-utils";
@@ -75,6 +76,14 @@ export const PATCH = withSession(async ({ request }) => {
       .json()
       .catch(() => null)) as BetterAuthErrorPayload | null;
     const mappedError = mapBetterAuthError(payload, response.status);
+
+    if (mappedError.status === 500) {
+      logError("account.failed", {
+        operation: "password",
+        code: payload?.code,
+        status: response.status,
+      });
+    }
 
     return Response.json(
       { errorCode: mappedError.errorCode },

@@ -119,6 +119,24 @@ describe("/api/trees/[treeId]/family-pictures/[familyPictureId]/tweak", () => {
     });
   });
 
+  it("logs picture.crashed when the async job rejects, without changing the response", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    processFamilyPictureTweakMock.mockRejectedValueOnce(new Error("no API key"));
+
+    const response = await POST(jsonRequest({ instruction: "make it sunset" }), params());
+
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(errorSpy.mock.calls[0][0])).toEqual({
+      level: "error",
+      event: "picture.crashed",
+      generationId: "gen2",
+      kind: "tweak",
+      error: expect.objectContaining({ message: "no API key" }),
+    });
+    errorSpy.mockRestore();
+  });
+
   it("inherits orientation from the stored Family Picture rather than the request", async () => {
     prismaMock.familyPicture.findFirst.mockResolvedValue({
       userId: "user-1",

@@ -1,4 +1,5 @@
 import { MailtrapClient } from "mailtrap";
+import { logError, logInfo, logWarn, maskEmails } from "@/lib/logger";
 
 // ============================================================================
 // Email Configuration Validation
@@ -70,13 +71,10 @@ async function sendEmailWithRetry(
       html: options.html,
     });
 
-    console.log(`Email sent successfully to ${options.to}`, { response: result });
+    logInfo("email.sent", { attempt, messageIds: result?.message_ids });
   } catch (error) {
     if (attempt < maxRetries) {
-      console.warn(
-        `Failed to send email (attempt ${attempt}/${maxRetries}):`,
-        error
-      );
+      logWarn("email.retry", { attempt, maxAttempts: maxRetries, error });
       // Exponential backoff: 1s, 2s, 4s...
       const delayMs = process.env.NODE_ENV === "test"
         ? 0
@@ -85,9 +83,10 @@ async function sendEmailWithRetry(
       return sendEmailWithRetry(options, mailClient, attempt + 1);
     }
 
-    console.error(`Failed to send email to ${options.to} after ${maxRetries} attempts:`, error);
+    logError("email.failed", { attempts: attempt, error });
     throw new Error(
-      `Failed to send email to ${options.to}: ${error instanceof Error ? error.message : "Unknown error"}`
+      // Callers log this error, and Mailtrap can repeat the address in its message.
+      `Failed to send email: ${error instanceof Error ? maskEmails(error.message) : "Unknown error"}`
     );
   }
 }

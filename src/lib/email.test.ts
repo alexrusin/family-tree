@@ -18,6 +18,10 @@ const BASE_ENV = {
   MAILTRAP_INBOX_ID: "42",
 };
 
+const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
@@ -74,5 +78,52 @@ describe("sendEmail", () => {
     await expect(
       sendEmail("user@example.com", "Hello", "<p>Hi</p>")
     ).rejects.toThrow("Mailtrap API error");
+  });
+
+  it("logs email.sent with the message IDs, not the address or the whole response", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    for (const [k, v] of Object.entries(BASE_ENV)) vi.stubEnv(k, v);
+    mockSend.mockResolvedValue({
+      success: true,
+      message_ids: ["msg-1"],
+      extra: "response detail",
+    });
+
+    await sendEmail("user@example.com", "Hello", "<p>Hi</p>");
+
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(logSpy.mock.calls[0][0])).toEqual({
+      level: "info",
+      event: "email.sent",
+      attempt: 1,
+      messageIds: ["msg-1"],
+    });
+  });
+
+  it("logs each retry and the final failure, with no address in the logs or the thrown error", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    for (const [k, v] of Object.entries(BASE_ENV)) vi.stubEnv(k, v);
+    mockSend.mockRejectedValue(new Error("user@example.com is suppressed"));
+
+    const thrown: Error = await sendEmail(
+      "user@example.com",
+      "Hello",
+      "<p>Hi</p>",
+    ).then(
+      () => expect.unreachable("sendEmail must reject"),
+      (error) => error,
+    );
+
+    expect(warnSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ event: "email.retry", attempt: 1 }),
+      expect.objectContaining({ event: "email.retry", attempt: 2 }),
+    ]);
+    expect(errorSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ event: "email.failed", attempts: 3 }),
+    ]);
+    const logged = [...warnSpy.mock.calls, ...errorSpy.mock.calls].join("\n");
+    expect(logged).not.toContain("user@example.com");
+    expect(`${thrown.message}\n${thrown.stack}`).not.toContain("user@example.com");
+    expect(thrown.message).toContain("is suppressed");
   });
 });

@@ -22,6 +22,8 @@ vi.mock("@/lib/auth", () => ({
 
 const { PATCH } = await import("./route");
 
+const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
 describe("PATCH /api/account/password", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -107,6 +109,37 @@ describe("PATCH /api/account/password", () => {
     await expect(response.json()).resolves.toEqual({
       errorCode: "ERR_INVALID_CURRENT_PASSWORD",
     });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("logs account.failed when an unknown Better Auth error becomes a 500", async () => {
+    changePasswordMock.mockResolvedValue(
+      Response.json({ code: "SOMETHING_NEW" }, { status: 422 }),
+    );
+
+    const response = await PATCH(
+      new NextRequest("http://localhost/api/account/password", {
+        method: "PATCH",
+        body: JSON.stringify({
+          currentPassword: "old-password",
+          newPassword: "Family123",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      errorCode: "ERR_INTERNAL",
+    });
+    expect(errorSpy.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        level: "error",
+        event: "account.failed",
+        operation: "password",
+        code: "SOMETHING_NEW",
+        status: 422,
+      },
+    ]);
   });
 
   it("changes password, revokes other sessions, and forwards set-cookie", async () => {

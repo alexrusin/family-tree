@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { withTreeRole } from "@/lib/with-tree-role";
 import {
   resolveFamilyPictureEligibility,
@@ -261,7 +262,11 @@ export const POST = withTreeRole("viewer", async (ctx) => {
     personalTouch,
     orientation,
   }).catch((error) => {
-    console.error("Family Picture generation crashed", error);
+    logError("picture.crashed", {
+      generationId: generation.id,
+      kind: "generate",
+      error,
+    });
   });
 
   return Response.json(

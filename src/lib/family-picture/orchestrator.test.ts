@@ -1,10 +1,20 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   runFamilyPictureGeneration,
   runFamilyPictureTweak,
   type OrchestratorDeps,
   type TweakOrchestratorDeps,
 } from "./orchestrator";
+
+const errorSpy = vi.spyOn(console, "error");
+
+beforeEach(() => {
+  errorSpy.mockImplementation(() => {});
+});
+
+afterEach(() => {
+  errorSpy.mockReset();
+});
 
 function makeDeps(overrides: Partial<OrchestratorDeps> = {}): OrchestratorDeps {
   return {
@@ -258,5 +268,72 @@ describe("runFamilyPictureTweak", () => {
       expect.any(String),
       "portrait",
     );
+  });
+});
+
+describe("picture.failed", () => {
+  const providerError = new Error("provider declined");
+
+  function loggedEvents() {
+    return errorSpy.mock.calls.map(([line]) => JSON.parse(line as string));
+  }
+
+  it.each([
+    [
+      "generate",
+      "gen1",
+      () =>
+        runFamilyPictureGeneration(
+          makeDeps({
+            imageClient: { generate: vi.fn().mockRejectedValue(providerError) },
+          }),
+          job,
+        ),
+    ],
+    [
+      "tweak",
+      "gen2",
+      () =>
+        runFamilyPictureTweak(
+          makeTweakDeps({
+            imageClient: { tweak: vi.fn().mockRejectedValue(providerError) },
+          }),
+          tweakJob,
+        ),
+    ],
+  ])("logs a failed %s with its Generation, error and duration", async (kind, generationId, run) => {
+    await run();
+
+    expect(loggedEvents()).toEqual([
+      {
+        level: "error",
+        event: "picture.failed",
+        generationId,
+        kind,
+        error: expect.objectContaining({
+          name: "Error",
+          message: "provider declined",
+        }),
+        durationMs: expect.any(Number),
+      },
+    ]);
+  });
+
+  it("logs the first error even when the refund then throws", async () => {
+    const deps = makeDeps({
+      imageClient: { generate: vi.fn().mockRejectedValue(providerError) },
+      refundAllowance: vi.fn().mockRejectedValue(new Error("refund broke")),
+    });
+
+    await expect(runFamilyPictureGeneration(deps, job)).rejects.toThrow(
+      "refund broke",
+    );
+
+    expect(loggedEvents()).toEqual([
+      expect.objectContaining({
+        event: "picture.failed",
+        error: expect.objectContaining({ message: "provider declined" }),
+      }),
+    ]);
   });
 });

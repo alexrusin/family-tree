@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { withTreeRole } from "@/lib/with-tree-role";
 import { FAMILY_PICTURE_FREE_TEXT_MAX_LENGTH } from "@/lib/family-picture/preset-catalog";
 import { checkFamilyPictureContent } from "@/lib/family-picture/content-guard";
@@ -129,7 +130,11 @@ export const POST = withTreeRole<{ treeId: string; familyPictureId: string }>(
       // tweak request.
       orientation: isOrientation(picture.orientation) ? picture.orientation : "landscape",
     }).catch((error) => {
-      console.error("Family Picture tweak crashed", error);
+      logError("picture.crashed", {
+        generationId: generation.id,
+        kind: "tweak",
+        error,
+      });
     });
 
     return Response.json(
